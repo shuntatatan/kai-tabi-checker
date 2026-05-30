@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>界タビ20s 空室チェッカー</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif; background: #f5f0eb; color: #333; }
+
+  header { background: #2c2c2c; color: #fff; padding: 20px 24px; display: flex; align-items: center; gap: 16px; }
+  header h1 { font-size: 18px; font-weight: 600; letter-spacing: 0.05em; }
+  header small { font-size: 12px; color: #aaa; }
+
+  .container { max-width: 900px; margin: 0 auto; padding: 24px 16px; }
+
+  .ctrl { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+  #btn { background: #8b6914; color: #fff; border: none; padding: 12px 32px; font-size: 15px; border-radius: 6px; cursor: pointer; font-weight: 600; transition: background 0.2s; }
+  #btn:hover { background: #6e5210; }
+  #btn:disabled { background: #aaa; cursor: default; }
+  #status { font-size: 13px; color: #666; }
+
+  .summary { background: #fff; border-radius: 8px; padding: 16px 20px; margin-bottom: 20px; font-size: 14px; border-left: 4px solid #8b6914; display: none; }
+  .summary strong { font-size: 18px; color: #8b6914; }
+
+  .hotel-grid { display: grid; gap: 12px; }
+
+  .hotel-card { background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  .hotel-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; background: #faf8f5; border-bottom: 1px solid #e8e0d5; }
+  .hotel-name { font-size: 15px; font-weight: 600; }
+  .badge { font-size: 12px; padding: 3px 10px; border-radius: 20px; font-weight: 600; }
+  .badge-ok { background: #d4edda; color: #155724; }
+  .badge-none { background: #f0f0f0; color: #888; }
+
+  .hotel-body { padding: 12px 18px; }
+
+  .date-list { display: flex; flex-wrap: wrap; gap: 8px; }
+  .date-chip { background: #e8f4e8; color: #2d6a2d; border-radius: 6px; padding: 6px 12px; font-size: 13px; font-weight: 500; }
+  .date-chip.warn { background: #fff3cd; color: #856404; }
+  .empty-msg { font-size: 13px; color: #aaa; padding: 4px 0; }
+
+  .book-link { display: inline-block; margin-top: 10px; font-size: 12px; color: #8b6914; text-decoration: none; }
+  .book-link:hover { text-decoration: underline; }
+
+  .loading-wrap { text-align: center; padding: 60px 0; display: none; }
+  .spinner { display: inline-block; width: 32px; height: 32px; border: 3px solid #ddd; border-top-color: #8b6914; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  footer { text-align: center; font-size: 11px; color: #bbb; padding: 32px 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>界タビ20s 空室チェッカー</h1>
+    <small>18〜29歳限定 1泊2食 19,000円 / 月〜木のみ表示</small>
+  </div>
+</header>
+
+<div class="container">
+  <div class="ctrl">
+    <button id="btn" onclick="check()">空室を確認する</button>
+    <span id="status"></span>
+  </div>
+
+  <div class="summary" id="summary"></div>
+
+  <div class="loading-wrap" id="loading">
+    <div class="spinner"></div>
+    <p style="margin-top:12px;font-size:14px;color:#888;">全施設をチェック中…（30秒ほどかかります）</p>
+  </div>
+
+  <div class="hotel-grid" id="result"></div>
+</div>
+
+<footer>※ 公式サイト (hoshinoresorts.com) のAPIをリアルタイムで取得しています</footer>
+
+<script>
+async function check() {
+  const btn = document.getElementById('btn');
+  const status = document.getElementById('status');
+  const result = document.getElementById('result');
+  const loading = document.getElementById('loading');
+  const summary = document.getElementById('summary');
+
+  btn.disabled = true;
+  status.textContent = '取得中...';
+  result.innerHTML = '';
+  summary.style.display = 'none';
+  loading.style.display = 'block';
+
+  try {
+    const res = await fetch('/api/vacancy');
+    const data = await res.json();
+    loading.style.display = 'none';
+
+    const available = data.filter(h => h.vacantDays.length > 0);
+    const unavailable = data.filter(h => h.vacantDays.length === 0);
+
+    summary.innerHTML = `空室あり <strong>${available.length}</strong> 施設 / 全 ${data.length} 施設（月〜木 直近3ヶ月）`;
+    summary.style.display = 'block';
+
+    const sorted = [...available, ...unavailable];
+    result.innerHTML = sorted.map(hotel => renderCard(hotel)).join('');
+
+    status.textContent = `最終更新: ${new Date().toLocaleTimeString('ja-JP')}`;
+  } catch (e) {
+    loading.style.display = 'none';
+    status.textContent = 'エラーが発生しました';
+    result.innerHTML = '<p style="color:red;padding:16px">取得に失敗しました。サーバーが起動しているか確認してください。</p>';
+  }
+
+  btn.disabled = false;
+}
+
+function renderCard(hotel) {
+  const hasVacancy = hotel.vacantDays.length > 0;
+  const badge = hasVacancy
+    ? `<span class="badge badge-ok">空きあり ${hotel.vacantDays.length}日</span>`
+    : `<span class="badge badge-none">満室</span>`;
+
+  const bookUrl = `https://hoshinoresorts.com/plans/JA/${hotel.hotelId}/${hotel.planId}`;
+
+  let body = '';
+  if (hasVacancy) {
+    const chips = hotel.vacantDays.map(v => {
+      const cls = v.vacancy === 1 ? 'date-chip warn' : 'date-chip';
+      const label = v.vacancy === 1 ? '△' : '○';
+      return `<span class="${cls}">${formatDate(v.date)} ${label}</span>`;
+    }).join('');
+    body = `
+      <div class="date-list">${chips}</div>
+      <a class="book-link" href="${bookUrl}" target="_blank">▶ 公式サイトで予約する</a>
+    `;
+  } else {
+    body = `<p class="empty-msg">直近3ヶ月の月〜木に空室がありません</p>`;
+  }
+
+  return `
+    <div class="hotel-card">
+      <div class="hotel-header">
+        <span class="hotel-name">${hotel.name}</span>
+        ${badge}
+      </div>
+      <div class="hotel-body">${body}</div>
+    </div>
+  `;
+}
+
+function formatDate(dateStr) {
+  const d = new Date(dateStr.replace(/\//g, '-'));
+  const days = ['日', '月', '火', '水', '木', '金', '土'];
+  const m = d.getMonth() + 1;
+  const day = d.getDate();
+  const dow = days[d.getDay()];
+  return `${m}/${day}(${dow})`;
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/vacancy.js": {
+      "maxDuration": 30
+    }
+  }
+}
